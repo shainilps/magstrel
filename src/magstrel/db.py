@@ -153,15 +153,17 @@ def list_companies(conn: sqlite3.Connection) -> list[Company]:
     return [_to_company(row) for row in rows]
 
 
-def list_scrape_targets(conn: sqlite3.Connection) -> list[ScrapeTarget]:
+def list_scrape_targets(conn: sqlite3.Connection, tag: str | None = None) -> list[ScrapeTarget]:
     # a real ats wins; companies without one fall back to their YC jobs page
     rows = conn.execute(
         """
         SELECT id, name, COALESCE(ats, 'yc') AS ats, COALESCE(board, yc_slug) AS board
         FROM companies
-        WHERE (ats IS NOT NULL AND board IS NOT NULL) OR yc_slug IS NOT NULL
+        WHERE ((ats IS NOT NULL AND board IS NOT NULL) OR yc_slug IS NOT NULL)
+          AND (:tag IS NULL OR EXISTS (SELECT 1 FROM json_each(tags) WHERE value = :tag))
         ORDER BY name
-        """
+        """,
+        {"tag": tag},
     )
     return [
         ScrapeTarget(row["id"], row["name"], row["ats"], row["board"]) for row in rows
@@ -197,10 +199,11 @@ def save_jobs(
             new += row["is_new"]
         if close_missing:
             # every job this scrape returned now has last_seen = now; anything older is gone.
-            # hn posts are left alone: they come and go with the monthly thread (close_unseen)
+            # hn and careers-page jobs are left alone: they close through close_unseen instead
             closed = conn.execute(
                 "UPDATE jobs SET closed_at = ?"
-                " WHERE company_id = ? AND last_seen < ? AND closed_at IS NULL AND source <> 'hn'",
+                " WHERE company_id = ? AND last_seen < ? AND closed_at IS NULL"
+                " AND source <> 'hn' AND source NOT LIKE 'careers:%'",
                 (now, company_id, now),
             ).rowcount
     return new, closed
@@ -213,6 +216,15 @@ def close_unseen(conn: sqlite3.Connection, source: str, seen_since: str) -> int:
             " WHERE source = ? AND last_seen < ? AND closed_at IS NULL",
             (datetime.now(UTC).isoformat(), source, seen_since),
         ).rowcount
+
+
+def add_tag(conn: sqlite3.Connection, company_id: int, tag: str) -> None:
+    with conn:
+        conn.execute(
+            "UPDATE companies SET tags = json_insert(tags, '$[#]', :tag)"
+            " WHERE id = :id AND NOT EXISTS (SELECT 1 FROM json_each(tags) WHERE value = :tag)",
+            {"id": company_id, "tag": tag},
+        )
 
 
 def company_id_by_name(conn: sqlite3.Connection, name: str) -> int | None:

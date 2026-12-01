@@ -1,6 +1,7 @@
 import re
 from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
+from urllib.parse import urlparse
 
 
 def parse_employees(text: str | None) -> tuple[int | None, int | None]:
@@ -22,7 +23,11 @@ def parse_csv(text: str) -> list[str]:
 
 
 def to_iso(dt: datetime | None) -> str | None:
-    return dt.isoformat() if dt else None
+    if dt is None:
+        return None
+    # a bare date ("2026-03-24" from a careers page) is taken as UTC: stored dates are always
+    # timezone-aware, or comparing them with datetime.now(UTC) raises
+    return (dt if dt.tzinfo else dt.replace(tzinfo=UTC)).isoformat()
 
 
 def age(iso: str | None) -> str:
@@ -46,6 +51,12 @@ def format_employees(low: int | None, high: int | None) -> str:
     if high is None:
         return f"{low}+ employees"
     return f"{low}-{high} employees"
+
+
+def website_host(url: str | None) -> str:
+    # "https://www.Grafana.com/about" -> "grafana.com": the same company under two lists
+    host = (urlparse(url if "//" in url else f"//{url}").hostname or "") if url else ""
+    return host.lower().removeprefix("www.")
 
 
 def cut(text: str, width: int) -> str:

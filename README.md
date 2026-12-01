@@ -16,8 +16,9 @@ web page at http://127.0.0.1:8000, mcp at http://127.0.0.1:8000/mcp
 
 ## what it does
 
-- pulls jobs from greenhouse, lever, ashby, recruitee, workable, smartrecruiters, yc and hn who is hiring
-- imports yc companies and finds their job boards
+- pulls jobs from greenhouse, lever, ashby, recruitee, workable, smartrecruiters, workday, yc and hn who is hiring
+- pulls remote jobs open to India (and worldwide ones) from himalayas.app
+- imports yc and CNCF landscape companies and finds their job boards
 - works out seniority, category, skills, years, salary, visa from the text
 - tracks applications per profile
 

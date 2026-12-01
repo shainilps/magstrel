@@ -3,6 +3,7 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -55,6 +56,8 @@ def start(server_args: list[str], url: str) -> int:
         try:
             urllib.request.urlopen(url, timeout=1).close()
             return process.pid
+        except urllib.error.HTTPError:
+            return process.pid  # it answered, even if with an error page: it's up
         except OSError:
             time.sleep(0.3)
     raise RuntimeError(f"the server didn't answer on {url} within 20s, see {log_file()}")

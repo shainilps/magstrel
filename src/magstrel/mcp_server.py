@@ -55,7 +55,9 @@ def search_jobs(
         CompanyType | None, Field(description="startup < 200 people, midsize, bigtech 5000+")
     ] = None,
     skill: Annotated[str | None, Field(description="e.g. python, go, kubernetes")] = None,
-    company_tag: Annotated[str | None, Field(description="e.g. fintech, ai, yc-backed")] = None,
+    company_tag: Annotated[
+        str | None, Field(description="e.g. fintech, ai, yc-backed; 'custom' is the user's own watchlist of companies")
+    ] = None,
     location: Annotated[
         str | None,
         Field(description="text the location contains; a country name also matches its codes and cities"),

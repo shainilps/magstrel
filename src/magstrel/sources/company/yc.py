@@ -23,9 +23,9 @@ def _to_company(raw: dict) -> Company:
     if batch_tag := _batch_tag(raw.get("batch") or ""):
         tags.append(batch_tag)
     for tag in [*(raw.get("industries") or []), *(raw.get("tags") or [])]:
-        slug = _slug(tag)
-        if slug and slug not in tags:
-            tags.append(slug)
+        tag_slug = slug(tag)
+        if tag_slug and tag_slug not in tags:
+            tags.append(tag_slug)
     return Company(
         name=raw["name"].strip(),
         website=raw.get("website") or None,
@@ -33,7 +33,7 @@ def _to_company(raw: dict) -> Company:
         tags=tags,
         employees_min=team_size,
         employees_max=team_size,
-        company_type=_company_type(team_size),
+        company_type=company_type_for(team_size),
         yc_slug=raw.get("slug") or None,
     )
 
@@ -45,15 +45,15 @@ def _batch_tag(batch: str) -> str | None:
     return f"yc-{_SEASONS[match[1]]}{match[2][-2:]}"
 
 
-def _slug(text: str) -> str:
+def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
 
 
-def _company_type(team_size: int | None) -> CompanyType | None:
-    if team_size is None:
+def company_type_for(employees: int | None) -> CompanyType | None:
+    if employees is None:
         return None
-    if team_size < 200:
+    if employees < 200:
         return "startup"
-    if team_size < 5000:
+    if employees < 5000:
         return "midsize"
     return "bigtech"

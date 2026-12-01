@@ -65,8 +65,11 @@ def main() -> None:
     scrape.add_argument("--workers", type=int, default=8, help="parallel downloads")
     scrape.add_argument(
         "--only",
-        choices=[*refresh.SOURCES, "yc", "hn"],
+        choices=[*refresh.SOURCES, "yc", "workday", "hn", "himalayas", "careers"],
         help="scrape just one source, e.g. --only yc",
+    )
+    scrape.add_argument(
+        "--tag", help="scrape just companies with this tag, e.g. --tag custom for your watchlist"
     )
     scrape.set_defaults(run=cmd_scrape)
 
@@ -75,7 +78,7 @@ def main() -> None:
 
     add = company_commands.add_parser("add", help="add a company")
     add.add_argument("name")
-    add.add_argument("--ats", choices=refresh.SOURCES, help="job board system it uses")
+    add.add_argument("--ats", choices=[*refresh.SOURCES, "workday"], help="job board system it uses")
     add.add_argument("--board", help="its board name on that ats, e.g. stripe")
     add.add_argument("--website", help="its homepage")
     add.add_argument("--career-site", help="url of its careers page")
@@ -96,6 +99,10 @@ def main() -> None:
     )
     import_yc.add_argument("--all", action="store_true", help="every YC company")
     import_yc.set_defaults(run=cmd_company_import_yc)
+
+    company_commands.add_parser(
+        "import-cncf", help="import the companies on the CNCF landscape (cloud native infra)"
+    ).set_defaults(run=cmd_company_import_cncf)
 
     find = company_commands.add_parser(
         "discover", help="find the ats + board for companies that don't have one"
@@ -327,7 +334,7 @@ def cmd_migrate(conn: sqlite3.Connection, args: argparse.Namespace) -> None:
 
 
 def cmd_scrape(conn: sqlite3.Connection, args: argparse.Namespace) -> None:
-    if not refresh.scrape_jobs(conn, only=args.only, workers=args.workers):
+    if not refresh.scrape_jobs(conn, only=args.only, tag=args.tag, workers=args.workers):
         sys.exit("nothing to scrape, add companies with: magstrel company add ...")
 
 
@@ -337,6 +344,10 @@ def cmd_enrich(conn: sqlite3.Connection, args: argparse.Namespace) -> None:
 
 def cmd_company_import_yc(conn: sqlite3.Connection, args: argparse.Namespace) -> None:
     refresh.import_yc(conn, include_all=args.all)
+
+
+def cmd_company_import_cncf(conn: sqlite3.Connection, args: argparse.Namespace) -> None:
+    refresh.import_cncf(conn)
 
 
 def cmd_company_discover(conn: sqlite3.Connection, args: argparse.Namespace) -> None:
