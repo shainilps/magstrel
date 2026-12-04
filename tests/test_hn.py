@@ -34,6 +34,18 @@ def test_parses_standard_headers(text, company, role, location, work_type, salar
     assert (job.role, job.location, job.work_type, job.salary) == (role, location, work_type, salary)
 
 
+def test_a_division_after_a_dash_is_dropped_from_the_name():
+    company, _ = parse_post(_comment(
+        "America First Policy Institute - Office for Fiscal and Regulatory Analysis | Economist | Washington, DC<p>..."
+    ))
+    assert company == "America First Policy Institute"
+
+
+def test_a_sentence_before_the_first_pipe_is_not_a_company():
+    text = "Backed by Sequoia Capital, Peregrine is the operational AI platform powering decisions | Engineer | NYC<p>..."
+    assert parse_post(_comment(text)) is None
+
+
 def test_link_to_the_company_page_is_preferred():
     _, job = parse_post(_comment('Acme | Engineer | REMOTE<p>Apply: <a href="https://acme.dev/jobs">acme.dev/jobs</a>'))
     assert job.official_posting_url == "https://acme.dev/jobs"

@@ -1,8 +1,12 @@
 import json
+import logging
+import os
+import signal
 import sqlite3
 from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from pathlib import Path
+from types import FrameType
 from typing import Annotated, Any, get_args
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -14,6 +18,7 @@ from magstrel.models import Category, CompanyType, SearchQuery, Seniority
 from magstrel.scheduler import Refresher
 from magstrel.utils import age, format_employees, until
 
+log = logging.getLogger("magstrel")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -22,10 +27,28 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.refresher = Refresher(every) if every else None
     if app.state.refresher:
         app.state.refresher.start()
-    async with mcp_server.server.session_manager.run():
-        yield
-    if app.state.refresher:
-        app.state.refresher.stop()
+
+    def on_force_refresh(signum: int, frame: FrameType | None) -> None:
+        # `magstrel refresh` sends SIGUSR1. installed even with refresh off, because a
+        # SIGUSR1 with no handler kills the process
+        if app.state.refresher:
+            log.info("got SIGUSR1: forcing a full refresh")
+            app.state.refresher.trigger(force=True)
+        else:
+            log.warning("got SIGUSR1, but auto refresh is off (--no-refresh): ignored")
+
+    previous = signal.signal(signal.SIGUSR1, on_force_refresh)
+    # the handshake: `magstrel refresh` signals only a pid that wrote this, so a server
+    # from before this handler existed (where SIGUSR1 would kill it) is never signalled
+    with closing(db.connect()) as conn:
+        db.set_state(conn, refresh_signal_pid=str(os.getpid()))
+    try:
+        async with mcp_server.server.session_manager.run():
+            yield
+    finally:
+        signal.signal(signal.SIGUSR1, previous)
+        if app.state.refresher:
+            app.state.refresher.stop()
 
 
 app = FastAPI(title="magstrel", lifespan=lifespan)

@@ -50,6 +50,9 @@ def main() -> None:
     commands.add_parser(
         "status", help="is it running, what is it doing, when did things last run"
     ).set_defaults(run=cmd_status)
+    commands.add_parser(
+        "refresh", help="tell the background server to run a full refresh now, don't wait"
+    ).set_defaults(run=cmd_refresh)
     server = commands.add_parser(
         "server", help="what `up` runs, but in the foreground (Ctrl+C to stop)"
     )
@@ -126,6 +129,12 @@ def main() -> None:
     )
     unlink.add_argument("name")
     unlink.set_defaults(run=cmd_company_unlink)
+    unlink_himalayas = company_commands.add_parser(
+        "unlink-himalayas",
+        help="unlink the boards of companies that are here only because they posted on Himalayas",
+    )
+    unlink_himalayas.add_argument("--yes", action="store_true", help="do it (without: just list them)")
+    unlink_himalayas.set_defaults(run=cmd_company_unlink_himalayas)
 
     enrich = commands.add_parser(
         "enrich", help="work out seniority, category, skills, ... from each job's text"
@@ -301,6 +310,27 @@ def cmd_status(conn: sqlite3.Connection, args: argparse.Namespace) -> None:
     )
 
 
+def cmd_refresh(conn: sqlite3.Connection, args: argparse.Namespace) -> None:
+    pid = daemon.running_pid()
+    if pid is None:
+        sys.exit("not running (start it with: magstrel up)")
+    state = db.get_state(conn)
+    if state.get("refresh_signal_pid") != str(pid):
+        # SIGUSR1 kills a process that has no handler for it, so never guess
+        sys.exit(
+            f"the running server (pid {pid}) is too old to take a refresh signal,"
+            " restart it first: magstrel down && magstrel up"
+        )
+    if not state.get("refresh_every"):
+        sys.exit("auto refresh is off on the running server (it was started with --no-refresh)")
+    pid = daemon.force_refresh()
+    if state.get("refresh_status") == "running":
+        print(f"asked pid {pid} for a full refresh: it starts once the current one ({state.get('current_step')}) finishes")
+    else:
+        print(f"asked pid {pid} for a full refresh, it runs in the background now")
+    print("see progress: magstrel status")
+
+
 def _is_stale(last: str | None, every: str) -> bool:
     if last is None:
         return True
@@ -364,6 +394,17 @@ def cmd_company_verify(conn: sqlite3.Connection, args: argparse.Namespace) -> No
 def cmd_company_unlink(conn: sqlite3.Connection, args: argparse.Namespace) -> None:
     if refresh.unlink_company(conn, args.name) is None:
         sys.exit(f"no company named {args.name!r}")
+
+
+def cmd_company_unlink_himalayas(conn: sqlite3.Connection, args: argparse.Namespace) -> None:
+    found = refresh.unlink_himalayas_only(conn, apply=args.yes)
+    for company, open_jobs in found:
+        print(f"{open_jobs:>6}  {company.name:<40} {company.ats}/{company.board}")
+    total = sum(open_jobs for _, open_jobs in found)
+    if not args.yes:
+        print(f"{len(found)} companies, {total} board jobs would be closed. Run again with --yes to do it")
+    else:
+        print(f"unlinked {len(found)} companies, closed {total} board jobs (their Himalayas jobs stay open)")
 
 
 def cmd_company_add(conn: sqlite3.Connection, args: argparse.Namespace) -> None:

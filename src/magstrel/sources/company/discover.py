@@ -1,9 +1,12 @@
 import re
+import socket
 import urllib.error
 from urllib.parse import urlparse
 
 from magstrel import net
 from magstrel.sources.job import SOURCES
+
+MAX_BOARD_LENGTH = 63
 
 # a cheap request per ats that answers 404 when the board doesn't exist
 # (smartrecruiters answers 200 with zero postings instead, so verification has to catch it)
@@ -62,14 +65,21 @@ def candidate_boards(name: str, website: str | None) -> list[str]:
     if domain:
         candidates.append(domain)
     candidates.append(re.sub(r"[^a-z0-9]+", "-", lowered).strip("-"))
-    return list(dict.fromkeys(c for c in candidates if c))
+    # recruitee puts the board in the hostname, and a hostname label can't pass 63 characters
+    return list(dict.fromkeys(c for c in candidates if c and len(c) <= MAX_BOARD_LENGTH))
 
 
 def _probe(url: str) -> dict | list | None:
+    # None: no board here. 404 is the usual answer, a refused one (403) or a recruitee
+    # subdomain that doesn't exist (dns failure) mean the same, so the next ats gets its turn
     try:
         return net.get_json(url, timeout=15)
     except urllib.error.HTTPError as err:
-        if err.code == 404:
+        if err.code in (403, 404):
+            return None
+        raise
+    except urllib.error.URLError as err:
+        if isinstance(err.reason, socket.gaierror):
             return None
         raise
 

@@ -32,9 +32,10 @@ def now_iso() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def refresh_all(conn: sqlite3.Connection, step: Callable[[str], None]) -> None:
+def refresh_all(conn: sqlite3.Connection, step: Callable[[str], None], force: bool = False) -> None:
     last_import = db.get_state(conn).get("companies_imported_at")
-    if last_import is None or datetime.fromisoformat(last_import) < datetime.now(UTC) - COMPANIES_EVERY:
+    companies_due = last_import is None or datetime.fromisoformat(last_import) < datetime.now(UTC) - COMPANIES_EVERY
+    if force or companies_due:
         step("importing the YC company list")
         import_yc(conn)
         step("importing the CNCF landscape")
@@ -310,6 +311,17 @@ def unlink_company(conn: sqlite3.Connection, name: str) -> int | None:
     closed = db.unlink_board(conn, company_id)
     log.info("unlinked %s's job board, closed %d jobs", name, closed)
     return closed
+
+
+def unlink_himalayas_only(conn: sqlite3.Connection, apply: bool = False) -> list[tuple[Company, int]]:
+    # boards discovery found for companies that only posted on himalayas: a dry run lists
+    # them, apply unlinks them (their himalayas jobs stay open)
+    found = db.himalayas_only_boards(conn)
+    if apply:
+        for company, _ in found:
+            assert company.id is not None
+            db.unlink_board(conn, company.id)
+    return found
 
 
 def _fill_missing(current: Company, new: Company) -> None:

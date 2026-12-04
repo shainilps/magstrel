@@ -9,6 +9,8 @@ from magstrel.utils import html_to_text
 SEARCH_URL = "https://hn.algolia.com/api/v1/search_by_date?tags=story,author_whoishiring&hitsPerPage=20"
 ITEM_URL = "https://hn.algolia.com/api/v1/items/{id}"
 
+MAX_NAME_WORDS = 6
+
 _CLOSED = re.compile(r"no longer (?:taking|accepting|hiring)|positions? (?:has been |have been )?filled", re.I)
 _URL = re.compile(r"^(?:https?://|www\.)\S+$", re.I)
 _SALARY = re.compile(r"[$€£₹]\s?\d|\b\d+\s?k\b|/(?:month|year|hour)|\bper (?:year|month|hour)\b|stipend|equity", re.I)
@@ -40,7 +42,11 @@ def parse_post(comment: dict) -> tuple[str, Job] | None:
         return None  # not a job post (a reply-style comment, or the author closed it)
 
     segments = [s.strip() for s in header.split("|") if s.strip()]
-    company = re.sub(r"\s*\([^)]*\)\s*$", "", segments[0]).strip()[:80]
+    company = re.sub(r"\s*\([^)]*\)\s*$", "", segments[0]).strip()
+    # "America First Policy Institute - Office for ..." names a division: the org is enough
+    company = re.split(r"\s+[-–—]\s+", company)[0][:80]
+    if len(company.split()) > MAX_NAME_WORDS:
+        return None  # a sentence, not a name: "Backed by Sequoia Capital, Peregrine is the ..."
     roles, places, salary = [], [], None
     for segment in segments[1:]:
         if _URL.match(segment) or _EMPLOYMENT.match(segment):

@@ -238,18 +238,42 @@ def linked_companies(conn: sqlite3.Connection) -> list[Company]:
 
 
 def unlink_board(conn: sqlite3.Connection, company_id: int) -> int:
-    # forget a wrongly matched board and close the jobs that came from it
+    # forget a wrongly matched board and close the jobs that came from it. Only that board's
+    # jobs: the company's hn, himalayas or careers page jobs came from elsewhere and stay open
     now = datetime.now(UTC).isoformat()
     with conn:
+        row = conn.execute("SELECT ats FROM companies WHERE id = ?", (company_id,)).fetchone()
         conn.execute(
             "UPDATE companies SET ats = NULL, board = NULL, ats_checked_at = ? WHERE id = ?",
             (now, company_id),
         )
+        if row is None or row["ats"] is None:
+            return 0
         return conn.execute(
-            "UPDATE jobs SET closed_at = ? WHERE company_id = ? AND closed_at IS NULL"
-            " AND source NOT IN ('yc', 'hn')",
-            (now, company_id),
+            "UPDATE jobs SET closed_at = ? WHERE company_id = ? AND source = ? AND closed_at IS NULL",
+            (now, company_id, row["ats"]),
         ).rowcount
+
+
+# a company that's here only because it posted on himalayas: we keep its remote jobs from
+# there, but its own board isn't worth scraping (Accor's 5,900 hotel jobs, AbbVie's labs...)
+HIMALAYAS_ONLY = "json_array_length(tags) = 1 AND json_extract(tags, '$[0]') = 'himalayas'"
+
+
+def himalayas_only_boards(conn: sqlite3.Connection) -> list[tuple[Company, int]]:
+    # each himalayas-only company that got a board anyway, with how many open jobs it brought
+    rows = conn.execute(
+        f"""
+        SELECT c.*, (
+            SELECT COUNT(*) FROM jobs j
+            WHERE j.company_id = c.id AND j.source = c.ats AND j.closed_at IS NULL
+        ) AS open_jobs
+        FROM companies c
+        WHERE c.ats IS NOT NULL AND {HIMALAYAS_ONLY}
+        ORDER BY open_jobs DESC
+        """
+    )
+    return [(_to_company(row), row["open_jobs"]) for row in rows]
 
 
 def known_external_ids(conn: sqlite3.Connection, source: str) -> frozenset[str]:
@@ -468,7 +492,8 @@ def set_state(conn: sqlite3.Connection, **values: str | None) -> None:
 def companies_to_discover(conn: sqlite3.Connection, checked_before: str) -> list[Company]:
     rows = conn.execute(
         "SELECT * FROM companies WHERE ats IS NULL"
-        " AND (ats_checked_at IS NULL OR ats_checked_at < ?) ORDER BY name",
+        f" AND (ats_checked_at IS NULL OR ats_checked_at < ?) AND NOT ({HIMALAYAS_ONLY})"
+        " ORDER BY name",
         (checked_before,),
     )
     return [_to_company(row) for row in rows]

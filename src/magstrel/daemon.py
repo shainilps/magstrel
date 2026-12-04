@@ -81,5 +81,13 @@ def stop(timeout: float = 15) -> int | None:
     return pid
 
 
+def force_refresh() -> int | None:
+    pid = running_pid()
+    if pid is None:
+        return None
+    os.kill(pid, signal.SIGUSR1)  # the server's handler wakes the refresher with force=True
+    return pid
+
+
 def _tail(path: Path, lines: int = 20) -> str:
     return "\n".join(path.read_text(errors="replace").splitlines()[-lines:])
